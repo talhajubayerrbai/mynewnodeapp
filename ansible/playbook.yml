@@ -1,0 +1,200 @@
+---
+- name: Configure Node.js application server
+  hosts: all
+  become: true
+  vars:
+    app_dir: /var/www/app
+    app_port: 3000
+    node_version: "20"
+
+  tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install required system packages
+      ansible.builtin.apt:
+        name:
+          - curl
+          - gnupg
+          - ca-certificates
+          - nginx
+          - git
+        state: present
+
+    - name: Add NodeSource GPG key
+      ansible.builtin.shell: |
+        curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg
+      args:
+        creates: /usr/share/keyrings/nodesource.gpg
+
+    - name: Add NodeSource repository for Node.js 20
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main"
+        state: present
+        filename: nodesource
+
+    - name: Install Node.js
+      ansible.builtin.apt:
+        name: nodejs
+        state: present
+        update_cache: true
+
+    - name: Install PM2 globally
+      community.general.npm:
+        name: pm2
+        global: true
+        state: present
+
+    - name: Create application directory
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Copy server.js
+      ansible.builtin.copy:
+        src: server.js
+        dest: "{{ app_dir }}/server.js"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Copy package.json
+      ansible.builtin.copy:
+        src: package.json
+        dest: "{{ app_dir }}/package.json"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Copy package-lock.json (if present)
+      ansible.builtin.copy:
+        src: package-lock.json
+        dest: "{{ app_dir }}/package-lock.json"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+      ignore_errors: true
+
+    - name: Copy src directory
+      ansible.builtin.copy:
+        src: src/
+        dest: "{{ app_dir }}/src/"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Copy public directory (if present)
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../public"
+      register: public_dir
+      delegate_to: localhost
+      become: false
+
+    - name: Sync public directory when it exists
+      ansible.builtin.copy:
+        src: public/
+        dest: "{{ app_dir }}/public/"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+        directory_mode: "0755"
+      when: public_dir.stat.exists and public_dir.stat.isdir is defined and public_dir.stat.isdir
+
+    - name: Install npm dependencies
+      community.general.npm:
+        path: "{{ app_dir }}"
+        state: present
+        production: true
+      become: true
+      become_user: ubuntu
+
+    - name: Configure Nginx reverse proxy
+      ansible.builtin.copy:
+        dest: /etc/nginx/sites-available/nodeapp
+        content: |
+          server {
+              listen 80;
+              server_name _;
+
+              location / {
+                  proxy_pass http://127.0.0.1:{{ app_port }};
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade $http_upgrade;
+                  proxy_set_header Connection 'upgrade';
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+                  proxy_cache_bypass $http_upgrade;
+              }
+          }
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Enable Nginx site
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/nodeapp
+        dest: /etc/nginx/sites-enabled/nodeapp
+        state: link
+
+    - name: Remove default Nginx site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+
+    - name: Create systemd unit for Node.js application
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/node-app.service
+        content: |
+          [Unit]
+          Description=Node.js Application
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=ubuntu
+          WorkingDirectory={{ app_dir }}
+          ExecStart=/usr/bin/npm start
+          Restart=on-failure
+          RestartSec=5
+          StandardOutput=journal
+          StandardError=journal
+          SyslogIdentifier=node-app
+          Environment=NODE_ENV=production
+          Environment=PORT={{ app_port }}
+
+          [Install]
+          WantedBy=multi-user.target
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Reload systemd daemon
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Enable and start node-app service
+      ansible.builtin.systemd:
+        name: node-app
+        enabled: true
+        state: restarted
+
+    - name: Enable and start Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        enabled: true
+        state: restarted
+
+    - name: Wait for application to be ready
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ app_port }}"
+        timeout: 60
+        state: started
