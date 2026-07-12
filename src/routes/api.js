@@ -1,17 +1,17 @@
 const router = require('express').Router();
+const todos  = require('./todos');
 
 // GET /api/info
 router.get('/info', (_req, res) => {
-  const dbStatus = 'not-required';
   res.json({
-    app:     'node-express',
+    app:     'mynewnodeapp — To-Do List',
     version: process.env.npm_package_version || '1.0.0',
-    db:      dbStatus,
+    db:      'in-memory',
     env:     process.env.NODE_ENV || 'development',
   });
 });
 
-// Add your own routes below this line
-// router.get('/users', userController.list);
+// Mount todos CRUD at /api/todos
+router.use('/todos', todos);
 
 module.exports = router;
