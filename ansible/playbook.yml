@@ -154,7 +154,7 @@
         dest: /etc/systemd/system/node-app.service
         content: |
           [Unit]
-          Description=Node.js Application
+          Description=Node.js To-Do Application
           After=network.target
 
           [Service]
@@ -169,6 +169,8 @@
           SyslogIdentifier=node-app
           Environment=NODE_ENV=production
           Environment=PORT={{ app_port }}
+          Environment=DATABASE_URL={{ database_url }}
+          Environment=DB_SSL=false
 
           [Install]
           WantedBy=multi-user.target
