@@ -57,7 +57,7 @@
 
     - name: Copy server.js
       ansible.builtin.copy:
-        src: server.js
+        src: "{{ playbook_dir }}/../server.js"
         dest: "{{ app_dir }}/server.js"
         owner: ubuntu
         group: ubuntu
@@ -65,7 +65,7 @@
 
     - name: Copy package.json
       ansible.builtin.copy:
-        src: package.json
+        src: "{{ playbook_dir }}/../package.json"
         dest: "{{ app_dir }}/package.json"
         owner: ubuntu
         group: ubuntu
@@ -73,7 +73,7 @@
 
     - name: Copy package-lock.json (if present)
       ansible.builtin.copy:
-        src: package-lock.json
+        src: "{{ playbook_dir }}/../package-lock.json"
         dest: "{{ app_dir }}/package-lock.json"
         owner: ubuntu
         group: ubuntu
@@ -82,7 +82,7 @@
 
     - name: Copy src directory
       ansible.builtin.copy:
-        src: src/
+        src: "{{ playbook_dir }}/../src/"
         dest: "{{ app_dir }}/src/"
         owner: ubuntu
         group: ubuntu
@@ -98,7 +98,7 @@
 
     - name: Sync public directory when it exists
       ansible.builtin.copy:
-        src: public/
+        src: "{{ playbook_dir }}/../public/"
         dest: "{{ app_dir }}/public/"
         owner: ubuntu
         group: ubuntu
